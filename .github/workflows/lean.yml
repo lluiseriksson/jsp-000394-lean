@@ -1,0 +1,43 @@
+name: Verify the logarithmic density counterexample
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LEAN_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+        with:
+          auto-config: "false"
+          use-mathlib-cache: "false"
+          use-github-cache: "false"
+          build: "false"
+      - name: Fetch Mathlib cache and build
+        run: lake exe cache get && lake build
+      - name: Replay local declarations
+        run: lake env leanchecker --verbose
+      - name: Replay all imports and the proof from an empty environment
+        run: lake env leanchecker --fresh --verbose
+      - name: Check axiom dependencies
+        run: |
+          cat > "$RUNNER_TEMP/Check.lean" <<'LEAN'
+          import JSP000394
+          #print axioms Erdos486.erdos_486
+          #print axioms Sieve.printed
+          #print axioms Sieve.counterexample
+          #print axioms Sieve.oscillation
+          LEAN
+          lake env lean "$RUNNER_TEMP/Check.lean" > "$RUNNER_TEMP/axioms.txt"
+          cat "$RUNNER_TEMP/axioms.txt"
+          for name in Erdos486.erdos_486 Sieve.printed Sieve.counterexample Sieve.oscillation
+          do
+            grep -Fxq "'$name' depends on axioms: [propext, Classical.choice, Quot.sound]" "$RUNNER_TEMP/axioms.txt"
+          done
